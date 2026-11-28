@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { audioInput, fakeServer, hasCommand, tempDir, type FakeServer } from "./helpers.js";
 import {
   ChecksumError,
@@ -258,6 +258,33 @@ describe("downloadModel", () => {
     mkdirSync(live);
     await downloadModel("multilingual", { modelDir: root });
     expect(readdirSync(root).sort()).toEqual([`.english-fast.partial-${process.pid}-abcd1234`, "multilingual"]);
+  });
+
+  it("does not install when cancelled after the final bytes arrive", async () => {
+    const body = "model bytes";
+    LOCAL_MODELS.multilingual = {
+      label: "Test multilingual",
+      sizeBytes: body.length,
+      files: [{ url: `${server.url}/model`, sha256: sha(body), path: "tokens.txt", bytes: body.length }],
+    };
+    // The body is already buffered, so aborting here cannot interrupt a network read.
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body));
+    const ac = new AbortController();
+    const root = tempDir();
+
+    try {
+      await expect(downloadModel("multilingual", {
+        modelDir: root,
+        signal: ac.signal,
+        onProgress: (fraction) => {
+          if (fraction === 1) ac.abort();
+        },
+      })).rejects.toMatchObject({ name: "AbortError" });
+      expect(modelStatus("multilingual", root).installed).toBe(false);
+      expect(readdirSync(root)).toEqual([]);
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   it("can be cancelled", async () => {

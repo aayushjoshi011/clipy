@@ -403,7 +403,9 @@ export async function downloadModel(
     }
     await writeFile(join(stage, MARKER), JSON.stringify({ model, version: MODEL_VERSIONS[model], installedAt: new Date().toISOString() }, null, 2));
     const final = status.dir;
+    if (options.signal?.aborted) throw cancelled();
     await rm(final, { recursive: true, force: true });
+    if (options.signal?.aborted) throw cancelled();
     await rename(stage, final);
     options.onProgress?.(1);
     return final;
